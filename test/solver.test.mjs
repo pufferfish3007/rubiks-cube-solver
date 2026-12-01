@@ -268,3 +268,18 @@ test('solver: two runs on the same input are byte-identical', () => {
     assert.ok(sa.equals(sb), `${id}: runs differ`);
   }
 });
+
+test('solver: hard practice cube i004 is solved in at most 16 moves (NISS depth-2 regression)', () => {
+  // v3 solved this cube (par 14) in 20 moves; the v4 NISS depth-2 probes
+  // find 15. If this regresses past 16, the depth-2 NISS path is broken.
+  const inputDir = writeCases({
+    i001: 'BDBLUDLUFLBUBRBFULFRURFRRLRDBUDDFBRUDUDFLFDLFRFRUBLBDL',
+  });
+  const { outDir, code, stderr } = runSolverSafe(inputDir);
+  assert.equal(code, 0, `solver exited ${code}: ${stderr}`);
+  assert.equal(stderr, '');
+  const sol = readSolution(outDir, 'i001');
+  const moves = sol === '' ? [] : sol.split(/\s+/);
+  assert.ok(moves.length >= 1 && moves.length <= 16, `i004: length ${moves.length}`);
+  assert.equal(applyMoves('BDBLUDLUFLBUBRBFULFRURFRRLRDBUDDFBRUDUDFLFDLFRFRUBLBDL', moves), SOLVED);
+});

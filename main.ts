@@ -520,7 +520,10 @@ function solveState(cube, nodeLimit, maxLen) {
     }
   }
 
-  for (let d1 = 0; d1 < bestLen && !stop; d1++) phase1(0, d1, flip0, twist0, slice0, 6);
+  // Phase 1 never needs more than 12 moves (Kociemba: every cube reaches G1
+  // within 12). Deeper d1 trees are enormous and almost never yield a shorter
+  // total; the nodes are better spent on phase 2 / other views.
+  for (let d1 = 0; d1 < bestLen && d1 <= 12 && !stop; d1++) phase1(0, d1, flip0, twist0, slice0, 6);
   return best;
 }
 
@@ -582,12 +585,16 @@ function mapBackMoves(moves, rel) {
 // Node budgets per view, in order. The first view gets the most; later
 // views are cheaper attempts at a shorter solution. A solution of 16
 // moves or fewer is already near the par bar (14-16), so stop early then.
-const VIEW_BUDGETS = [9000000, 6000000, 4500000, 4500000, 3000000, 3000000];
+const VIEW_BUDGETS = [18000000, 12000000, 9000000, 9000000, 6000000, 6000000];
 const TARGET_LEN = 16;
 
 // One NISS probe solve costs this many nodes; up to 36 probes run only
 // when the best solution so far is longer than 17 moves.
 const PROBE_BUDGET = 500000;
+
+// A depth-2 NISS probe costs this many nodes; ~240 probes run only when
+// the best is longer than 18 moves (the hardest cubes).
+const PROBE2_BUDGET = 100000;
 
 // Invert a single move (same face, quarter turns swap direction).
 function invertSingle(m) {
@@ -610,7 +617,12 @@ function solveCube(facelets) {
     const base = cubeFromFacelets(labelled, rel);
     if (!base) continue;
     const state = inv ? base.inverted() : base;
-    const found = solveState(state, VIEW_BUDGETS[v], 22);
+    // Only search for strictly better solutions than the best already known:
+    // P0 showed every view exhausting its full budget re-discovering long
+    // solutions before tightening. A view solution has no two adjacent
+    // same-face moves (NEXT1/NEXT2), and mapBack/invert preserve that, so a
+    // raw solution of length best.length-1 maps to at most best.length-1.
+    const found = solveState(state, VIEW_BUDGETS[v], best ? best.length - 1 : 22);
     if (!found) continue;
     let moves = inv ? invertMoves(found) : found;
     moves = mapBackMoves(moves, rel);
@@ -626,7 +638,8 @@ function solveCube(facelets) {
   // and by the replay check below; a wrong combination would simply fail
   // the replay, never produce a wrong solution).
   //   NISS-B: Y = P(S); solve Y^-1 with M'; candidate [P, ...inv(M')].
-  //   NISS-A: Z = P(S^-1); solve Z with M'; candidate [P^-1, ...inv(M')].
+  //   NISS-A: Z = P(S^-1); solve Z with M'; candidate [...inv(M'), P^-1]
+  //     (note the order: inv(M') FIRST, then P^-1).
   // Only when the best so far leaves room (longer than 17 moves).
   if (!best || best.length > 17) {
     const consider = (moves) => {
@@ -639,9 +652,43 @@ function solveCube(facelets) {
     for (let p = 0; p < 18; p++) {
       const y = cubeFromFacelets(facelets);
       y.turn(p);
-      const fB = solveState(y.inverted(), PROBE_BUDGET, 22);
+      // Probe only for solutions that would actually improve best: a NISS-B
+      // candidate is [p, ...inv(M')], so M' must be at most best.length-2.
+      // (Same principled tightening as P1a; P0 showed probes otherwise
+      // returned M' of length 20-22, i.e. candidates 21-23 that never win.)
+      const fB = solveState(y.inverted(), PROBE_BUDGET, best ? best.length - 2 : 22);
       if (fB) consider([p, ...invertMoves(fB)]);
+      // NISS-A (CORRECTED order — the old comment had it backwards, which is
+      // why the v3 test scored 0 wins: [P^-1, inv(M')] does not solve S.
+      // Derivation: Z = P(S^-1), M' solves Z, so candidate [inv(M'), P^-1]:
+      // apply inv(M') then P^-1 to S gives identity. Verified by hand on
+      // S=U, P=R (M'=[R',U], candidate [U',R,R']=[U'] solves U) and by the
+      // replay check in consider() below, which rejects any wrong candidate.
+      const z = cubeFromFacelets(facelets).inverted();
+      z.turn(p);
+      const fA = solveState(z, PROBE_BUDGET, best ? best.length - 2 : 22);
+      if (fA) consider([...invertMoves(fA), invertSingle(p)]);
       if (best && best.length <= TARGET_LEN) break;
+    }
+    // NISS-B depth-2: two-move prefixes [p1, p2]. Candidate
+    // [p1, p2, ...inv(M')] where M' solves (P(S))^-1, so M' must be at most
+    // best.length-3. Dedup: skip p2 on the same face as p1 (simplifies to a
+    // single move, covered by depth-1) and skip one ordering of each
+    // opposite-face pair (those moves commute, so [p1,p2] and [p2,p1] reach
+    // the same cube). Only for the hardest cubes (best > 18).
+    if (best && best.length > 18) {
+      for (let p1 = 0; p1 < 18 && !(best && best.length <= TARGET_LEN); p1++) {
+        for (let p2 = 0; p2 < 18; p2++) {
+          const f1 = (p1 / 3) | 0, f2 = (p2 / 3) | 0;
+          if (f1 === f2) continue;
+          if ((f2 === f1 + 3 || f1 === f2 + 3) && f1 > f2) continue;
+          const y = cubeFromFacelets(facelets);
+          y.turn(p1); y.turn(p2);
+          const fB = solveState(y.inverted(), PROBE2_BUDGET, best.length - 3);
+          if (fB) consider([p1, p2, ...invertMoves(fB)]);
+          if (best && best.length <= TARGET_LEN) break;
+        }
+      }
     }
   }
   return best || [];
