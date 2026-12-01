@@ -1,0 +1,14 @@
+# Secrets and credentials - never commit these.
+*.keypair.json
+.makefun/keypairs/
+.env
+.env.*
+
+# Dependencies and build output.
+node_modules/
+dist/
+build/
+
+# Logs and editor files.
+*.log
+.DS_Store

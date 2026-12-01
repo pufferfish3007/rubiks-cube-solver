@@ -179,6 +179,21 @@ function cubeFromFacelets(s, rel) {
     if (pf < 0) return null;
     c.eo[q] = s[pf] === primary ? 0 : 1;
   }
+  // Solvability invariants: a real cube must satisfy all three. A string
+  // that passes the shape checks above but breaks one of these can never
+  // be solved, so reject it here instead of burning the node budget on it.
+  let twist = 0, flip = 0;
+  for (let i = 0; i < 8; i++) twist += c.co[i];
+  for (let i = 0; i < 12; i++) flip += c.eo[i];
+  if (twist % 3 !== 0) return null;
+  if (flip % 2 !== 0) return null;
+  // Corner and edge permutations must have the same parity.
+  const parity = (perm) => {
+    let inv = 0;
+    for (let i = 0; i < perm.length; i++) for (let j = i + 1; j < perm.length; j++) if (perm[i] > perm[j]) inv++;
+    return inv % 2;
+  };
+  if (parity(c.cp) !== parity(c.ep)) return null;
   return c;
 }
 
@@ -362,14 +377,14 @@ function buildPruning(size, moves, next) {
   const table = new Uint8Array(size).fill(255);
   table[0] = 0;
   const queue = new Int32Array(size);
-  let head = 0, tail = 0, done = 1;
+  let head = 0, tail = 0;
   queue[tail++] = 0;
   while (head < tail) {
     const i = queue[head++];
     const d = table[i];
     for (const m of moves) {
       const j = next(i, m);
-      if (table[j] === 255) { table[j] = d + 1; queue[tail++] = j; done++; }
+      if (table[j] === 255) { table[j] = d + 1; queue[tail++] = j; }
     }
   }
   return table;
@@ -641,7 +656,15 @@ function main() {
   for (const id of readdirSync(inputDir).sort()) {
     let facelets = '';
     try { facelets = readFileSync(join(inputDir, id, 'cube.txt'), 'utf8').trim(); } catch { facelets = ''; }
+    // Invalid input is reported on stderr but still produces the empty
+    // solution.txt the format requires; the process exit code stays 0 so
+    // one bad case cannot fail the whole set.
+    const parsed = cubeFromFacelets(facelets);
+    if (!parsed) console.error(`warning: ${id}: invalid or unsolvable cube string, writing empty solution.txt`);
     const moves = solveCube(facelets);
+    // A solved cube legitimately needs zero moves; only warn when a
+    // non-trivial cube comes back with nothing.
+    if (parsed && !parsed.solved() && moves.length === 0) console.error(`warning: ${id}: no solution found within the node budget, writing empty solution.txt`);
     mkdirSync(join(outputDir, id), { recursive: true });
     writeFileSync(join(outputDir, id, 'solution.txt'), moves.map(moveName).join(' ') + '\n');
   }

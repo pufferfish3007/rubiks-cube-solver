@@ -1,0 +1,1 @@
+{"description":"Kociemba two-phase 3x3x3 Rubik's Cube solver for make.fun's \"Build the best Rubik's Cube solver, 29 November 2026\" bounty. No dependencies, Node 22.","engines":{"node":">=22.18"},"license":"MIT","main":"main.ts","name":"rubiks-cube-solver","scripts":{"test":"node --test test/solver.test.mjs"},"type":"module","version":"3.0.0"}
