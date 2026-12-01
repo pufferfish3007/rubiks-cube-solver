@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      # The bounty caps the whole entry tree at 1 MiB (entry_size check).
+      - name: entry size
+        run: |
+          size=$(find . -path ./.git -prune -o -type f -print0 | xargs -0 stat -c%s | awk '{s+=$1} END {print s}')
+          echo "entry size: $size bytes"
+          test "$size" -le 1048576
