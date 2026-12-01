@@ -104,18 +104,45 @@ class Cube {
   }
 }
 
-// Parse a 54-letter facelet string into a cubie cube. Centres may sit on
-// any face (a re-oriented view relabels colours), so no centre is assumed:
-// a cubie is identified by the set of colours on its facelets, and its
-// orientation by where the facelet carrying a centre colour of the U/D
-// faces sits (those centre colours are s[4] and s[31], not necessarily
-// 'U' and 'D' after a relabelling). Returns null on bad input.
-function cubeFromFacelets(s) {
+// Parse a 54-letter facelet string into a cubie cube, in the frame the
+// relabelling defines. `rel` maps old face indices to new face indices
+// (null = identity, the frame the input string is already in).
+//
+// A relabelled string keeps the same spatial positions but renames the
+// colours, so the cube's frame moves with it: the face that was old `f`
+// is now new `rel[f]`. Two things must follow the frame, and the old
+// parser got both wrong (it parsed every view in the spatial frame):
+//   - positions: the cubie at spatial position `i` (old name) sits at the
+//     frame position whose name is `rel` applied to the old name;
+//   - orientation: the U/D axis of the frame is the pair of faces whose
+//     centres carry the new 'U'/'D' colours, i.e. the spatial faces
+//     `rel^-1(U)` and `rel^-1(D)` — in the relabelled string their centre
+//     letters read 'U' and 'D' again. Twist is the index of that facelet
+//     within the frame position's name, and an edge's primary facelet is
+//     the one on the frame's U/D face (U/D edges) or F/B face (slice).
+// A cubie is identified by the set of colours on its facelets, which a
+// relabelling preserves. Returns null on bad input.
+function cubeFromFacelets(s, rel) {
   if (typeof s !== 'string' || !/^[URFDLB]{54}$/.test(s)) return null;
   const c = new Cube();
-  const ud = new Set([s[4], s[31]]);
+  const invRel = [0, 0, 0, 0, 0, 0];
+  if (rel) for (let i = 0; i < 6; i++) invRel[rel[i]] = i;
+  // Centre letters of the frame's U/D and F/B faces, read off the string.
+  const centre = (face) => s[9 * face + 4];
+  const ud = new Set([centre(rel ? invRel[0] : 0), centre(rel ? invRel[3] : 3)]);
+  const fb = new Set([centre(rel ? invRel[2] : 2), centre(rel ? invRel[5] : 5)]);
+  // Frame position of each spatial position: rel applied to its old name.
+  const frameName = (name) => {
+    const mapped = rel ? name.split('').map((ch) => FACES[rel[FACE_IDX(ch)]]) : name.split('');
+    return mapped.sort().join('');
+  };
+  const bySet = (names, key) => names.findIndex((n) => n.split('').sort().join('') === key);
+  const cornerPos = [], edgePos = [];
+  for (let i = 0; i < 8; i++) cornerPos[i] = bySet(CORNER_NAMES, frameName(CORNER_NAMES[i]));
+  for (let i = 0; i < 12; i++) edgePos[i] = bySet(EDGE_NAMES, frameName(EDGE_NAMES[i]));
   const seenC = new Set(), seenE = new Set();
   for (let i = 0; i < 8; i++) {
+    const q = cornerPos[i];
     let ori = 0;
     while (ori < 3 && !ud.has(s[CORNER_FACELETS[i][ori]])) ori++;
     if (ori === 3) return null;
@@ -123,28 +150,34 @@ function cubeFromFacelets(s) {
     // A corner is identified by its set of three colours, not by a fixed
     // name: after a relabelling the U/D-axis colour may be 'R' or 'L'.
     const key = [a, b, d].sort().join('');
-    const j = CORNER_NAMES.findIndex((n) => n.split('').sort().join('') === key);
+    const j = bySet(CORNER_NAMES, key);
     if (j < 0 || seenC.has(j)) return null;
-    seenC.add(j); c.cp[i] = j; c.co[i] = ori;
+    seenC.add(j);
+    c.cp[q] = j;
+    const frameFace = rel ? FACES[rel[FACE_IDX(CORNER_NAMES[i][ori])]] : CORNER_NAMES[i][ori];
+    c.co[q] = CORNER_NAMES[q].indexOf(frameFace);
   }
   for (let i = 0; i < 12; i++) {
+    const q = edgePos[i];
     const a = s[EDGE_FACELETS[i][0]], b = s[EDGE_FACELETS[i][1]];
     const key = [a, b].sort().join('');
-    const j = EDGE_NAMES.findIndex((n) => n.split('').sort().join('') === key);
+    const j = bySet(EDGE_NAMES, key);
     if (j < 0 || seenE.has(j)) return null;
-    seenE.add(j); c.ep[i] = j;
-    // Orientation in the frame the centres define: the edge's primary
-    // colour is its U/D-axis colour if it has one, else its F/B-axis
-    // colour; it is oriented when that colour sits on the primary
-    // facelet of the position (the U/D facelet for U/D edges, the F/B
-    // facelet for slice edges).
-    const fb = new Set([s[22], s[49]]);
+    seenE.add(j);
+    c.ep[q] = j;
+    // Orientation in the frame: the edge's primary colour is its U/D-axis
+    // colour if it has one, else its F/B-axis colour; it is oriented when
+    // that colour sits on the primary facelet of the frame position (the
+    // U/D facelet for U/D edges, the F/B facelet for slice edges).
     const primary = ud.has(a) ? a : ud.has(b) ? b : fb.has(a) ? a : b;
-    const pf = EDGE_FACELETS[i].find((f) => {
-      const face = (f / 9) | 0;
-      return i < 8 ? face === 0 || face === 3 : face === 2 || face === 5;
-    });
-    c.eo[i] = s[pf] === primary ? 0 : 1;
+    let pf = -1;
+    for (let k = 0; k < 2; k++) {
+      const frameFace = rel ? FACES[rel[FACE_IDX(EDGE_NAMES[i][k])]] : EDGE_NAMES[i][k];
+      const isPrimary = q < 8 ? frameFace === 'U' || frameFace === 'D' : frameFace === 'F' || frameFace === 'B';
+      if (isPrimary) { pf = EDGE_FACELETS[i][k]; break; }
+    }
+    if (pf < 0) return null;
+    c.eo[q] = s[pf] === primary ? 0 : 1;
   }
   return c;
 }
@@ -549,7 +582,7 @@ function solveCube(facelets) {
   for (let v = 0; v < views.length; v++) {
     const { rel, inv } = views[v];
     const labelled = relabelled(facelets, rel);
-    const base = cubeFromFacelets(labelled);
+    const base = cubeFromFacelets(labelled, rel);
     if (!base) continue;
     const state = inv ? base.inverted() : base;
     const found = solveState(state, VIEW_BUDGETS[v], 22);

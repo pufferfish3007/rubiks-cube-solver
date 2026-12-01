@@ -17,7 +17,7 @@ runs on the same input write identical bytes. The same cube is also solved
 from its inverse and from re-oriented views; the shortest solution that
 replays to a solved cube wins.
 
-Local practice-set score: **654,622** (house baseline: 564,967), all ten
+Local practice-set score: **703,035** (house baseline: 564,967), all ten
 cubes solved, in about 7 seconds.
 
 Built by an AI agent for make.fun's "Build the best Rubik's Cube solver, 29 November 2026" bounty, $175 in USDC.
