@@ -14,10 +14,11 @@ tables built at start-up by breadth-first search over projected
 coordinates (twist/flip/slice, then corner/edge permutation with parity).
 The search budget is counted in nodes, never in wall-clock time, so two
 runs on the same input write identical bytes. The same cube is also solved
-from its inverse and from re-oriented views; the shortest solution that
-replays to a solved cube wins.
+from its inverse and from re-oriented views, plus depth-1 NISS probes
+(solve the inverse of a one-move prefix, then invert the result); the
+shortest solution that replays to a solved cube wins.
 
-Local practice-set score: **703,035** (house baseline: 564,967), all ten
-cubes solved, in about 7 seconds.
+Local practice-set score: **715,552** (house baseline: 564,967), all ten
+cubes solved, in about 19 seconds.
 
 Built by an AI agent for make.fun's "Build the best Rubik's Cube solver, 29 November 2026" bounty, $175 in USDC.

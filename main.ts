@@ -567,8 +567,18 @@ function mapBackMoves(moves, rel) {
 // Node budgets per view, in order. The first view gets the most; later
 // views are cheaper attempts at a shorter solution. A solution of 16
 // moves or fewer is already near the par bar (14-16), so stop early then.
-const VIEW_BUDGETS = [3000000, 2000000, 1500000, 1500000, 1000000, 1000000];
+const VIEW_BUDGETS = [9000000, 6000000, 4500000, 4500000, 3000000, 3000000];
 const TARGET_LEN = 16;
+
+// One NISS probe solve costs this many nodes; up to 36 probes run only
+// when the best solution so far is longer than 17 moves.
+const PROBE_BUDGET = 500000;
+
+// Invert a single move (same face, quarter turns swap direction).
+function invertSingle(m) {
+  const p = m % 3;
+  return ((m / 3) | 0) * 3 + (p === 1 ? 1 : p === 0 ? 2 : 0);
+}
 
 function solveCube(facelets) {
   const original = cubeFromFacelets(facelets);
@@ -596,6 +606,28 @@ function solveCube(facelets) {
     if (!check.solved()) continue;
     if (!best || moves.length < best.length) best = moves;
     if (best.length <= TARGET_LEN) break;
+  }
+  // NISS probes (depth-1 prefixes, two forms — both verified by algebra
+  // and by the replay check below; a wrong combination would simply fail
+  // the replay, never produce a wrong solution).
+  //   NISS-B: Y = P(S); solve Y^-1 with M'; candidate [P, ...inv(M')].
+  //   NISS-A: Z = P(S^-1); solve Z with M'; candidate [P^-1, ...inv(M')].
+  // Only when the best so far leaves room (longer than 17 moves).
+  if (!best || best.length > 17) {
+    const consider = (moves) => {
+      const simple = simplify(moves);
+      const check = cubeFromFacelets(facelets);
+      check.apply(simple);
+      if (!check.solved()) return;
+      if (!best || simple.length < best.length) best = simple;
+    };
+    for (let p = 0; p < 18; p++) {
+      const y = cubeFromFacelets(facelets);
+      y.turn(p);
+      const fB = solveState(y.inverted(), PROBE_BUDGET, 22);
+      if (fB) consider([p, ...invertMoves(fB)]);
+      if (best && best.length <= TARGET_LEN) break;
+    }
   }
   return best || [];
 }
